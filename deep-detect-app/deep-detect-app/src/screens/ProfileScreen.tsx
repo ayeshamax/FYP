@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -8,18 +8,35 @@ import {
   ScrollView,
   TextInput,
   Modal,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '../constants/colors';
 import { Sizes } from '../constants/sizes';
+import { FontFamily } from '../constants/typography';
+import { BRAND } from '../constants/branding';
+import { useThemeColors } from '../contexts/ThemeContext';
+import type { ThemeColors } from '../theme/palettes';
 import { useAuth } from '../contexts/AuthContext';
 import { HistoryService } from '../services/historyService';
+import { useResponsive } from '../hooks/useResponsive';
+import NewsroomFooter from '../components/NewsroomFooter';
+import BrandLogo from '../components/BrandLogo';
+import DetailModal, { InfoPanel } from '../components/DetailModal';
 
 const ProfileScreen: React.FC = () => {
+  const Colors = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { gutter, isMobile } = useResponsive();
+  const styles = useMemo(() => createStyles(Colors, isMobile), [Colors, isMobile]);
+  const navigation = useNavigation();
+
   const [showEditModal, setShowEditModal] = useState(false);
   const [editName, setEditName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [infoSheet, setInfoSheet] = useState<'privacy' | 'help' | 'about' | null>(null);
 
   const { user, signOut } = useAuth();
 
@@ -159,16 +176,34 @@ const ProfileScreen: React.FC = () => {
   );
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <View style={styles.avatarContainer}>
-          <View style={styles.avatar}>
-            <Ionicons name="person" size={40} color={Colors.primary} />
-          </View>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[
+        styles.scrollInner,
+        {
+          paddingHorizontal: gutter,
+          paddingTop: Sizes.md,
+          paddingBottom: Sizes.xxl + Math.max(insets.bottom, 12),
+        },
+      ]}
+      showsVerticalScrollIndicator={Platform.OS === 'web'}
+      keyboardShouldPersistTaps="handled"
+      bounces
+    >
+      <View style={styles.masthead}>
+        <Text style={styles.mastheadKicker}>{BRAND.desk}</Text>
+        <Text style={styles.mastheadTitle}>Account & credentials</Text>
+        <Text style={styles.mastheadDeck}>
+          Manage how you appear in {BRAND.name}. Sensitive actions require confirmation.
+        </Text>
+      </View>
+
+      <View style={[styles.identityCard, isMobile && styles.identityCardStack]}>
+        <BrandLogo size="md" showWordmark={false} layout="row" />
+        <View style={styles.identityText}>
+          <Text style={styles.userName}>{user?.displayName || 'Correspondent'}</Text>
+          <Text style={styles.userEmail}>{user?.email}</Text>
         </View>
-        
-        <Text style={styles.userName}>{user?.displayName || 'User'}</Text>
-        <Text style={styles.userEmail}>{user?.email}</Text>
       </View>
 
       <View style={styles.section}>
@@ -184,8 +219,8 @@ const ProfileScreen: React.FC = () => {
         {renderProfileItem(
           'shield-checkmark-outline',
           'Privacy & Security',
-          'Manage your privacy settings',
-          () => Alert.alert('Privacy', 'Privacy settings not implemented in demo')
+          'Data handling, retention, and your rights',
+          () => setInfoSheet('privacy')
         )}
       </View>
 
@@ -195,8 +230,8 @@ const ProfileScreen: React.FC = () => {
         {renderProfileItem(
           'time-outline',
           'Detection History',
-          'View your analysis history',
-          () => Alert.alert('History', 'History screen is accessible from the bottom tab')
+          'Open the verification archive',
+          () => navigation.navigate('History' as never)
         )}
         
         {renderProfileItem(
@@ -214,15 +249,15 @@ const ProfileScreen: React.FC = () => {
         {renderProfileItem(
           'help-circle-outline',
           'Help & Support',
-          'Get help and contact support',
-          () => Alert.alert('Support', 'Support not implemented in demo')
+          'Workflow, troubleshooting, and contacts',
+          () => setInfoSheet('help')
         )}
         
         {renderProfileItem(
           'information-circle-outline',
           'About',
-          'App version and information',
-          () => Alert.alert('About', 'DeepDetect v1.0.0\nDeepfake Detection App')
+          'Version, model, and credits',
+          () => setInfoSheet('about')
         )}
       </View>
 
@@ -246,14 +281,7 @@ const ProfileScreen: React.FC = () => {
         )}
       </View>
 
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>
-          DeepDetect v1.0.0
-        </Text>
-        <Text style={styles.footerText}>
-          Powered by EfficientNet-B0
-        </Text>
-      </View>
+      <NewsroomFooter />
 
       {/* Edit Profile Modal */}
       <Modal
@@ -310,52 +338,175 @@ const ProfileScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      <DetailModal
+        visible={infoSheet !== null}
+        title={
+          infoSheet === 'privacy'
+            ? 'Privacy & security'
+            : infoSheet === 'help'
+              ? 'Help & support'
+              : 'About DeepDetect'
+        }
+        onClose={() => setInfoSheet(null)}
+      >
+        {infoSheet === 'privacy' ? (
+          <>
+            <Text style={styles.infoLead}>
+              {BRAND.name} processes media you submit for authenticity screening. This build stores analysis history
+              locally on your device unless you connect a backend.
+            </Text>
+            <InfoPanel icon="document-text-outline" title="What we collect">
+              <Text style={styles.infoP}>
+                Account identifiers from your sign-in provider, filenames you analyze, model outputs (scores, class
+                probabilities), and timestamps. Nothing is sold or used for advertising in this demo.
+              </Text>
+            </InfoPanel>
+            <InfoPanel icon="trash-outline" title="Retention & deletion">
+              <Text style={styles.infoP}>
+                Use “Clear history” in Profile or “Purge archive” in the filing log to remove stored results. Signing out
+                ends your session on this device; it does not erase server-side accounts if you use Firebase.
+              </Text>
+            </InfoPanel>
+            <InfoPanel icon="lock-closed-outline" title="Transport & storage">
+              <Text style={styles.infoP}>
+                API traffic should use HTTPS in production. Treat sensitive leaks like any other newsroom material—copy
+                to secure drives and redact per policy.
+              </Text>
+            </InfoPanel>
+          </>
+        ) : null}
+        {infoSheet === 'help' ? (
+          <>
+            <Text style={styles.infoLead}>Structured answers for producers and verification editors.</Text>
+            <InfoPanel icon="cloud-upload-outline" title="Upload fails">
+              <Text style={styles.infoP}>
+                Confirm JPEG/PNG for stills and MP4 (or your backend’s allowed codecs) for video. Reduce file size if you
+                hit limits; check VPN or firewall rules if the request never reaches the API.
+              </Text>
+            </InfoPanel>
+            <InfoPanel icon="analytics-outline" title="Reading scores">
+              <Text style={styles.infoP}>
+                Confidence reflects the model’s top class only. Always compare with the class breakdown, metadata
+                (EXIF), chain of custody, and human review—especially for high-stakes claims.
+              </Text>
+            </InfoPanel>
+            <InfoPanel icon="people-outline" title="Escalation & contact">
+              <Text style={styles.infoP}>
+                Route forensic questions to your outlet’s standards desk or legal. For app bugs, contact your project
+                administrator or IT with steps to reproduce.
+              </Text>
+            </InfoPanel>
+          </>
+        ) : null}
+        {infoSheet === 'about' ? (
+          <>
+            <View style={styles.aboutLogoRow}>
+              <BrandLogo size="lg" layout="column" align="center" wordmarkVariant="full" />
+            </View>
+            <Text style={styles.versionBadge}>Version 1.0.0 · demonstration build</Text>
+            <InfoPanel icon="hardware-chip-outline" title="Model stack">
+              <Text style={styles.infoP}>
+                EfficientNet-B0–style screening head over frame features. Tuned for manipulated vs authentic cues—not
+                face recognition, intent detection, or courtroom forensics.
+              </Text>
+            </InfoPanel>
+            <InfoPanel icon="ribbon-outline" title="Credits">
+              <Text style={styles.infoP}>
+                Built for editorial verification workflows — {BRAND.name}. UI and copy aim for newsroom-grade clarity,
+                not consumer “gamified” scores.
+              </Text>
+            </InfoPanel>
+          </>
+        ) : null}
+      </DetailModal>
     </ScrollView>
   );
 };
 
-const styles = StyleSheet.create({
+function createStyles(Colors: ThemeColors, isMobile: boolean) {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
   },
-  header: {
-    alignItems: 'center',
-    padding: Sizes.xl,
-    backgroundColor: Colors.white,
-    marginBottom: Sizes.md,
+  scrollInner: {
+    maxWidth: 1200,
+    width: '100%',
+    alignSelf: 'center',
+    flexGrow: 1,
   },
-  avatarContainer: {
+  masthead: {
     marginBottom: Sizes.lg,
+    paddingLeft: Sizes.md,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.verificationBlue,
   },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: Colors.lightGray,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  userName: {
-    fontSize: Sizes.fontSize.xl,
-    fontWeight: 'bold',
-    color: Colors.text,
+  mastheadKicker: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    color: Colors.verificationBlue,
+    letterSpacing: 2,
+    textTransform: 'uppercase',
     marginBottom: Sizes.xs,
   },
+  mastheadTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: Sizes.fontSize.xxl,
+    color: Colors.text,
+    letterSpacing: -0.5,
+    marginBottom: Sizes.sm,
+  },
+  mastheadDeck: {
+    fontFamily: FontFamily.regular,
+    fontSize: Sizes.fontSize.sm,
+    color: Colors.textSecondary,
+    lineHeight: 22,
+    maxWidth: 520,
+  },
+  identityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Sizes.lg,
+    padding: Sizes.lg,
+    backgroundColor: Colors.surface,
+    marginBottom: Sizes.lg,
+    borderRadius: Sizes.borderRadiusLarge,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  identityCardStack: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  identityText: {
+    flex: 1,
+  },
+  userName: {
+    fontFamily: FontFamily.bold,
+    fontSize: Sizes.fontSize.xl,
+    color: Colors.text,
+    marginBottom: 4,
+  },
   userEmail: {
-    fontSize: Sizes.fontSize.md,
+    fontFamily: FontFamily.regular,
+    fontSize: Sizes.fontSize.sm,
     color: Colors.textSecondary,
   },
   section: {
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.surface,
     marginBottom: Sizes.md,
+    borderRadius: Sizes.borderRadius,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden',
   },
   sectionTitle: {
-    fontSize: Sizes.fontSize.sm,
-    fontWeight: 'bold',
-    color: Colors.textSecondary,
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    color: Colors.textMuted,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 1.5,
     paddingHorizontal: Sizes.lg,
     paddingTop: Sizes.lg,
     paddingBottom: Sizes.sm,
@@ -377,7 +528,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Colors.lightGray,
+    backgroundColor: Colors.slateElevated,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: Sizes.md,
@@ -389,8 +540,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   profileItemTitle: {
+    fontFamily: FontFamily.semiBold,
     fontSize: Sizes.fontSize.md,
-    fontWeight: 'bold',
     color: Colors.text,
     marginBottom: Sizes.xs,
   },
@@ -398,17 +549,9 @@ const styles = StyleSheet.create({
     color: Colors.error,
   },
   profileItemSubtitle: {
+    fontFamily: FontFamily.regular,
     fontSize: Sizes.fontSize.sm,
     color: Colors.textSecondary,
-  },
-  footer: {
-    alignItems: 'center',
-    padding: Sizes.xl,
-  },
-  footerText: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.textSecondary,
-    marginBottom: Sizes.xs,
   },
   modalContainer: {
     flex: 1,
@@ -420,7 +563,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Sizes.lg,
     paddingVertical: Sizes.md,
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
@@ -458,7 +601,7 @@ const styles = StyleSheet.create({
     marginBottom: Sizes.sm,
   },
   textInput: {
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.charcoal,
     borderRadius: Sizes.borderRadius,
     paddingHorizontal: Sizes.md,
     paddingVertical: Sizes.md,
@@ -468,7 +611,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   disabledInput: {
-    backgroundColor: Colors.lightGray,
+    backgroundColor: Colors.slateElevated,
     color: Colors.textSecondary,
   },
   inputNote: {
@@ -476,6 +619,34 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: Sizes.xs,
   },
+  infoLead: {
+    fontFamily: FontFamily.regular,
+    fontSize: Sizes.fontSize.md,
+    color: Colors.textSecondary,
+    lineHeight: 24,
+    marginBottom: Sizes.lg,
+  },
+  infoP: {
+    fontFamily: FontFamily.regular,
+    fontSize: Sizes.fontSize.sm,
+    color: Colors.textSecondary,
+    lineHeight: 22,
+    marginBottom: Sizes.sm,
+  },
+  aboutLogoRow: {
+    marginBottom: Sizes.md,
+    alignItems: 'center',
+    width: '100%',
+  },
+  versionBadge: {
+    fontFamily: FontFamily.medium,
+    fontSize: Sizes.fontSize.xs,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    marginBottom: Sizes.lg,
+    letterSpacing: 0.4,
+  },
 });
+}
 
 export default ProfileScreen;

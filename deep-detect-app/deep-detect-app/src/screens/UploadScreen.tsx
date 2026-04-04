@@ -1,30 +1,40 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   Alert,
   ScrollView,
+  useWindowDimensions,
+  TouchableOpacity,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NavigationProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { Camera } from 'expo-camera';
 
-import { Colors } from '../constants/colors';
 import { Sizes } from '../constants/sizes';
-import { API_CONFIG } from '../constants/api';
+import { FontFamily } from '../constants/typography';
+import { useThemeColors } from '../contexts/ThemeContext';
+import type { ThemeColors } from '../theme/palettes';
+import { useResponsive } from '../hooks/useResponsive';
 import { DetectionService } from '../services/detectionService';
 import { HistoryService } from '../services/historyService';
 import { useAuth } from '../contexts/AuthContext';
 import { DetectionResult } from '../types';
+import AnalyzeUploadCard from '../components/AnalyzeUploadCard';
+import ScanningLoader from '../components/ScanningLoader';
+import NewsroomFooter from '../components/NewsroomFooter';
 
-type UploadTab = 'general' | 'image' | 'record';
+const DESKTOP_BREAKPOINT = 900;
 
 const UploadScreen: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<UploadTab>('general');
+  const Colors = useThemeColors();
+  const { width } = useWindowDimensions();
+  const { gutter } = useResponsive();
+  const styles = useMemo(() => createStyles(Colors, gutter), [Colors, gutter]);
+
+  const isWide = width >= DESKTOP_BREAKPOINT;
   const [selectedFile, setSelectedFile] = useState<{
     uri: string;
     type: 'image' | 'video';
@@ -41,7 +51,7 @@ const UploadScreen: React.FC = () => {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.8,
+        quality: 0.85,
       });
 
       if (!result.canceled && result.assets[0]) {
@@ -52,7 +62,7 @@ const UploadScreen: React.FC = () => {
           name: asset.fileName || 'image.jpg',
         });
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to pick image');
     }
   };
@@ -62,7 +72,7 @@ const UploadScreen: React.FC = () => {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Videos,
         allowsEditing: true,
-        quality: 0.8,
+        quality: 0.85,
       });
 
       if (!result.canceled && result.assets[0]) {
@@ -73,35 +83,8 @@ const UploadScreen: React.FC = () => {
           name: asset.fileName || 'video.mp4',
         });
       }
-    } catch (error) {
+    } catch {
       Alert.alert('Error', 'Failed to pick video');
-    }
-  };
-
-  const recordVideo = async () => {
-    try {
-      const { status } = await Camera.requestCameraPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Required', 'Camera permission is needed to record videos');
-        return;
-      }
-
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
-        allowsEditing: true,
-        quality: 0.8,
-      });
-
-      if (!result.canceled && result.assets[0]) {
-        const asset = result.assets[0];
-        setSelectedFile({
-          uri: asset.uri,
-          type: 'video',
-          name: asset.fileName || 'recorded_video.mp4',
-        });
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to record video');
     }
   };
 
@@ -114,20 +97,11 @@ const UploadScreen: React.FC = () => {
     try {
       setUploading(true);
 
-      // Check file size
-      const maxSize = selectedFile.type === 'image' 
-        ? API_CONFIG.MAX_FILE_SIZE.IMAGE 
-        : API_CONFIG.MAX_FILE_SIZE.VIDEO;
+      const prediction =
+        selectedFile.type === 'image'
+          ? await DetectionService.predictImage(selectedFile.uri)
+          : await DetectionService.predictVideo(selectedFile.uri);
 
-      // Note: In a real app, you'd check the actual file size here
-      // For now, we'll proceed with the upload
-
-      // Call detection service
-      const prediction = selectedFile.type === 'image'
-        ? await DetectionService.predictImage(selectedFile.uri)
-        : await DetectionService.predictVideo(selectedFile.uri);
-
-      // Create detection result
       const result: DetectionResult = {
         id: Date.now().toString(),
         filename: selectedFile.name,
@@ -140,292 +114,219 @@ const UploadScreen: React.FC = () => {
         userId: user.uid,
       };
 
-      // Save to history
       await HistoryService.saveResult(result);
 
-      // Navigate to result screen
       navigation.navigate('Result', { result });
 
-      // Clear selected file
       setSelectedFile(null);
-    } catch (error: any) {
-      Alert.alert('Upload Failed', error.message);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Analysis failed';
+      Alert.alert('Analysis failed', message);
     } finally {
       setUploading(false);
     }
   };
 
-  const renderTabButton = (tab: UploadTab, title: string, icon: keyof typeof Ionicons.glyphMap) => (
-    <TouchableOpacity
-      style={[styles.tabButton, activeTab === tab && styles.activeTab]}
-      onPress={() => setActiveTab(tab)}
-    >
-      <Ionicons 
-        name={icon} 
-        size={Sizes.iconSize} 
-        color={activeTab === tab ? Colors.primary : Colors.gray} 
-      />
-      <Text style={[
-        styles.tabText, 
-        activeTab === tab && styles.activeTabText
-      ]}>
-        {title}
-      </Text>
-    </TouchableOpacity>
-  );
+  return (
+    <View style={styles.root}>
+      <ScanningLoader visible={uploading} fileLabel={selectedFile?.name} />
 
-  const renderTabContent = () => {
-    switch (activeTab) {
-      case 'general':
-        return (
-          <View style={styles.tabContent}>
-            <Text style={styles.tabTitle}>Upload Any Media</Text>
-            <Text style={styles.tabDescription}>
-              Choose from your gallery or record a new video
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.shell}>
+          <View style={styles.hero}>
+            <Text style={styles.heroEyebrow}>Verification desk</Text>
+            <Text style={styles.heroTitle}>Analyze media for authenticity</Text>
+            <Text style={styles.heroSub}>
+              Upload stills or footage from your investigation. Our model screens for synthetic
+              manipulation—built for newsroom deadlines.
             </Text>
-            
-            <View style={styles.buttonContainer}>
-              <TouchableOpacity style={styles.uploadButton} onPress={pickImage}>
-                <Ionicons name="image-outline" size={32} color={Colors.primary} />
-                <Text style={styles.uploadButtonText}>Pick Image</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.uploadButton} onPress={pickVideo}>
-                <Ionicons name="videocam-outline" size={32} color={Colors.primary} />
-                <Text style={styles.uploadButtonText}>Pick Video</Text>
+          </View>
+
+          <View style={[styles.cardsRow, !isWide && styles.cardsRowStack]}>
+            <AnalyzeUploadCard
+              title="Analyze Image"
+              description="JPEG or PNG from wires, social grabs, or agency feeds. Ideal for still frames and screenshots."
+              icon="image-outline"
+              onPress={pickImage}
+              testID="card-image"
+            />
+            <AnalyzeUploadCard
+              title="Analyze Video"
+              description="MP4 and common broadcast formats. We score temporal artifacts and compression cues."
+              icon="videocam-outline"
+              onPress={pickVideo}
+              testID="card-video"
+            />
+          </View>
+
+          {selectedFile && (
+            <View style={styles.selectionPanel}>
+              <View style={styles.selectionHead}>
+                <View style={styles.selectionIcon}>
+                  <Ionicons
+                    name={selectedFile.type === 'image' ? 'document-text' : 'film-outline'}
+                    size={22}
+                    color={Colors.verificationBlue}
+                  />
+                </View>
+                <View style={styles.selectionMeta}>
+                  <Text style={styles.selectionLabel}>Ready for analysis</Text>
+                  <Text style={styles.selectionName} numberOfLines={2}>
+                    {selectedFile.name}
+                  </Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={[styles.runButton, uploading && styles.runButtonDisabled]}
+                onPress={handleUpload}
+                disabled={uploading}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="shield-checkmark" size={22} color={Colors.white} />
+                <Text style={styles.runButtonText}>
+                  {uploading ? 'Running verification…' : 'Run deepfake analysis'}
+                </Text>
               </TouchableOpacity>
             </View>
-          </View>
-        );
+          )}
 
-      case 'image':
-        return (
-          <View style={styles.tabContent}>
-            <Text style={styles.tabTitle}>Upload Image</Text>
-            <Text style={styles.tabDescription}>
-              Select an image from your gallery for deepfake detection
-            </Text>
-            
-            <TouchableOpacity style={styles.primaryUploadButton} onPress={pickImage}>
-              <Ionicons name="image" size={48} color={Colors.white} />
-              <Text style={styles.primaryUploadButtonText}>Select Image</Text>
-            </TouchableOpacity>
-          </View>
-        );
+          <Text style={styles.footerNote}>
+            Files are sent to your configured API over HTTPS. Clear sensitive material per your
+            outlet’s policy.
+          </Text>
 
-      case 'record':
-        return (
-          <View style={styles.tabContent}>
-            <Text style={styles.tabTitle}>Record Video</Text>
-            <Text style={styles.tabDescription}>
-              Record a new video using your camera for analysis
-            </Text>
-            
-            <TouchableOpacity style={styles.primaryUploadButton} onPress={recordVideo}>
-              <Ionicons name="videocam" size={48} color={Colors.white} />
-              <Text style={styles.primaryUploadButtonText}>Record Video</Text>
-            </TouchableOpacity>
-          </View>
-        );
-
-      default:
-        return null;
-    }
-  };
-
-  return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Upload Media</Text>
-        <Text style={styles.subtitle}>
-          Upload images or videos for deepfake detection
-        </Text>
-      </View>
-
-      <View style={styles.tabContainer}>
-        {renderTabButton('general', 'Any Media', 'cloud-upload-outline')}
-        {renderTabButton('image', 'Image', 'image-outline')}
-        {renderTabButton('record', 'Record', 'videocam-outline')}
-      </View>
-
-      {renderTabContent()}
-
-      {selectedFile && (
-        <View style={styles.selectedFileContainer}>
-          <View style={styles.selectedFileHeader}>
-            <Ionicons 
-              name={selectedFile.type === 'image' ? 'image' : 'videocam'} 
-              size={24} 
-              color={Colors.primary} 
-            />
-            <Text style={styles.selectedFileName}>{selectedFile.name}</Text>
-          </View>
-          
-          <TouchableOpacity
-            style={[styles.analyzeButton, uploading && styles.disabledButton]}
-            onPress={handleUpload}
-            disabled={uploading}
-          >
-            <Text style={styles.analyzeButtonText}>
-              {uploading ? 'Analyzing...' : 'Analyze for Deepfakes'}
-            </Text>
-          </TouchableOpacity>
+          <NewsroomFooter />
         </View>
-      )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    padding: Sizes.lg,
-    backgroundColor: Colors.white,
-    marginBottom: Sizes.md,
-  },
-  title: {
-    fontSize: Sizes.fontSize.xl,
-    fontWeight: 'bold',
-    color: Colors.text,
-    marginBottom: Sizes.sm,
-  },
-  subtitle: {
-    fontSize: Sizes.fontSize.md,
-    color: Colors.textSecondary,
-  },
-  tabContainer: {
-    flexDirection: 'row',
-    backgroundColor: Colors.white,
-    marginHorizontal: Sizes.lg,
-    marginBottom: Sizes.lg,
-    borderRadius: Sizes.borderRadius,
-    padding: Sizes.xs,
-  },
-  tabButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Sizes.md,
-    paddingHorizontal: Sizes.sm,
-    borderRadius: Sizes.borderRadiusSmall,
-  },
-  activeTab: {
-    backgroundColor: Colors.primary,
-  },
-  tabText: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.gray,
-    marginLeft: Sizes.xs,
-  },
-  activeTabText: {
-    color: Colors.white,
-    fontWeight: 'bold',
-  },
-  tabContent: {
-    padding: Sizes.lg,
-    backgroundColor: Colors.white,
-    marginHorizontal: Sizes.lg,
-    marginBottom: Sizes.lg,
-    borderRadius: Sizes.borderRadiusLarge,
-    alignItems: 'center',
-  },
-  tabTitle: {
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-    color: Colors.text,
-    marginBottom: Sizes.sm,
-  },
-  tabDescription: {
-    fontSize: Sizes.fontSize.md,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: Sizes.xl,
-    lineHeight: 24,
-  },
-  buttonContainer: {
-    flexDirection: 'row',
-    gap: Sizes.md,
-  },
-  uploadButton: {
-    flex: 1,
-    backgroundColor: Colors.lightGray,
-    borderRadius: Sizes.borderRadius,
-    padding: Sizes.lg,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: Colors.border,
-    borderStyle: 'dashed',
-  },
-  uploadButtonText: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.primary,
-    marginTop: Sizes.sm,
-    fontWeight: 'bold',
-  },
-  primaryUploadButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Sizes.borderRadiusLarge,
-    padding: Sizes.xl,
-    alignItems: 'center',
-    width: '100%',
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 4,
+function createStyles(Colors: ThemeColors, gutter: number) {
+  return StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: Colors.background,
     },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  primaryUploadButtonText: {
-    color: Colors.white,
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-    marginTop: Sizes.sm,
-  },
-  selectedFileContainer: {
-    margin: Sizes.lg,
-    backgroundColor: Colors.white,
-    borderRadius: Sizes.borderRadiusLarge,
-    padding: Sizes.lg,
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 2,
+    scroll: {
+      flex: 1,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  selectedFileHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Sizes.lg,
-  },
-  selectedFileName: {
-    fontSize: Sizes.fontSize.md,
-    color: Colors.text,
-    marginLeft: Sizes.sm,
-    flex: 1,
-  },
-  analyzeButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Sizes.borderRadius,
-    paddingVertical: Sizes.md,
-    alignItems: 'center',
-  },
-  disabledButton: {
-    backgroundColor: Colors.gray,
-  },
-  analyzeButtonText: {
-    color: Colors.white,
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-  },
-});
+    scrollContent: {
+      flexGrow: 1,
+      paddingBottom: Sizes.xxl,
+    },
+    shell: {
+      width: '100%',
+      maxWidth: 1200,
+      alignSelf: 'center',
+      paddingHorizontal: gutter,
+      paddingTop: Sizes.lg,
+    },
+    hero: {
+      marginBottom: Sizes.xl,
+    },
+    heroEyebrow: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.verificationBlue,
+      letterSpacing: 2,
+      textTransform: 'uppercase',
+      marginBottom: Sizes.sm,
+    },
+    heroTitle: {
+      fontFamily: FontFamily.bold,
+      fontSize: Sizes.fontSize.xxxl,
+      color: Colors.text,
+      letterSpacing: -0.8,
+      marginBottom: Sizes.md,
+      maxWidth: 720,
+    },
+    heroSub: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.textSecondary,
+      lineHeight: 26,
+      maxWidth: 640,
+    },
+    cardsRow: {
+      flexDirection: 'row',
+      gap: Sizes.lg,
+      alignItems: 'stretch',
+    },
+    cardsRowStack: {
+      flexDirection: 'column',
+    },
+    selectionPanel: {
+      marginTop: Sizes.xl,
+      backgroundColor: Colors.surface,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: Colors.border,
+      padding: Sizes.lg,
+    },
+    selectionHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: Sizes.lg,
+      gap: Sizes.md,
+    },
+    selectionIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 12,
+      backgroundColor: Colors.verificationBlueDim,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderWidth: 1,
+      borderColor: Colors.borderAccent,
+    },
+    selectionMeta: {
+      flex: 1,
+    },
+    selectionLabel: {
+      fontFamily: FontFamily.medium,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 1,
+      marginBottom: 4,
+    },
+    selectionName: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.text,
+    },
+    runButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: Sizes.sm,
+      backgroundColor: Colors.verificationBlue,
+      paddingVertical: Sizes.md,
+      borderRadius: 12,
+    },
+    runButtonDisabled: {
+      opacity: 0.65,
+    },
+    runButtonText: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.white,
+    },
+    footerNote: {
+      marginTop: Sizes.xl,
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      lineHeight: 18,
+      maxWidth: 560,
+    },
+  });
+}
 
 export default UploadScreen;

@@ -1,19 +1,2 @@
-export const Colors = {
-  primary: '#1E88E5',
-  primaryDark: '#1565C0',
-  primaryLight: '#42A5F5',
-  white: '#FFFFFF',
-  black: '#000000',
-  gray: '#757575',
-  lightGray: '#F5F5F5',
-  darkGray: '#424242',
-  success: '#4CAF50',
-  error: '#F44336',
-  warning: '#FF9800',
-  background: '#FAFAFA',
-  surface: '#FFFFFF',
-  text: '#212121',
-  textSecondary: '#757575',
-  border: '#E0E0E0',
-  shadow: 'rgba(0, 0, 0, 0.1)',
-};
+/** @deprecated Prefer useThemeColors() from ThemeContext for light/dark */
+export { darkPalette as Colors } from '../theme/palettes';

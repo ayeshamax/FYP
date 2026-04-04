@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,11 +12,16 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 
-import { Colors } from '../../constants/colors';
 import { Sizes } from '../../constants/sizes';
 import { useAuth } from '../../contexts/AuthContext';
+import { useThemeColors } from '../../contexts/ThemeContext';
+import type { ThemeColors } from '../../theme/palettes';
+import BrandLogo from '../../components/BrandLogo';
 
 const ForgotPasswordScreen: React.FC = () => {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => createStyles(Colors), [Colors]);
+
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -60,7 +65,7 @@ const ForgotPasswordScreen: React.FC = () => {
     >
       <View style={styles.content}>
         <View style={styles.header}>
-          <Ionicons name="lock-closed-outline" size={80} color={Colors.primary} />
+          <BrandLogo size="md" layout="column" align="center" wordmarkVariant="nameOnly" />
           <Text style={styles.title}>Reset Password</Text>
           <Text style={styles.subtitle}>
             Enter your email address and we'll send you a link to reset your password.
@@ -104,7 +109,8 @@ const ForgotPasswordScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+function createStyles(Colors: ThemeColors) {
+  return StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -137,7 +143,7 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.white,
+    backgroundColor: Colors.surface,
     borderRadius: Sizes.borderRadius,
     marginBottom: Sizes.md,
     paddingHorizontal: Sizes.md,
@@ -189,5 +195,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 });
+}
 
 export default ForgotPasswordScreen;

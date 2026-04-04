@@ -9,6 +9,7 @@ import {
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { User } from '../types';
+import { DEV_TEMP_LOGIN } from '../constants/devCredentials';
 
 export class AuthService {
   static async signIn(email: string, password: string): Promise<User> {
@@ -78,5 +79,30 @@ export class AuthService {
 
   static onAuthStateChanged(callback: (user: FirebaseUser | null) => void) {
     return onAuthStateChanged(auth, callback);
+  }
+
+  /**
+   * Dev only: sign in with temporary credentials; create the user if missing (Firebase email/password).
+   */
+  static async signInOrCreateDevUser(): Promise<User> {
+    if (typeof __DEV__ === 'undefined' || !__DEV__) {
+      throw new Error('Dev login is only available in development builds');
+    }
+    const { email, password, displayName } = DEV_TEMP_LOGIN;
+    try {
+      return await this.signIn(email, password);
+    } catch (error: unknown) {
+      const err = error as { code?: string; message?: string };
+      const code = err?.code ?? '';
+      const msg = err?.message ?? '';
+      const isNotFound =
+        code === 'auth/user-not-found' ||
+        msg.includes('user-not-found') ||
+        msg.includes('There is no user record');
+      if (isNotFound) {
+        return await this.signUp(email, password, displayName);
+      }
+      throw new Error(msg || 'Dev sign-in failed');
+    }
   }
 }

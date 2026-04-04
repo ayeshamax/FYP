@@ -1,47 +1,49 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
-import { Colors } from '../constants/colors';
 import { Sizes } from '../constants/sizes';
+import { FontFamily } from '../constants/typography';
+import { useThemeColors } from '../contexts/ThemeContext';
+import type { ThemeColors } from '../theme/palettes';
+import BrandLogo from './BrandLogo';
 
 const LoadingScreen: React.FC = () => {
+  const Colors = useThemeColors();
+  const styles = useMemo(() => createStyles(Colors), [Colors]);
+
   return (
     <View style={styles.container}>
       <View style={styles.content}>
-        <Ionicons name="shield-checkmark" size={80} color={Colors.primary} />
-        <Text style={styles.title}>DeepDetect</Text>
-        <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />
-        <Text style={styles.subtitle}>Loading...</Text>
+        <BrandLogo size="xl" layout="column" align="center" wordmarkVariant="full" />
+        <ActivityIndicator size="large" color={Colors.verificationBlue} style={styles.loader} />
+        <Text style={styles.subtitle}>Preparing your desk…</Text>
       </View>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  content: {
-    alignItems: 'center',
-  },
-  title: {
-    fontSize: Sizes.fontSize.xxxl,
-    fontWeight: 'bold',
-    color: Colors.primary,
-    marginTop: Sizes.lg,
-    marginBottom: Sizes.xl,
-  },
-  loader: {
-    marginBottom: Sizes.lg,
-  },
-  subtitle: {
-    fontSize: Sizes.fontSize.md,
-    color: Colors.textSecondary,
-  },
-});
+function createStyles(Colors: ThemeColors) {
+  return StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: Colors.background,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    content: {
+      alignItems: 'center',
+      paddingHorizontal: Sizes.lg,
+    },
+    loader: {
+      marginTop: Sizes.xl,
+      marginBottom: Sizes.lg,
+    },
+    subtitle: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.textMuted,
+    },
+  });
+}
 
 export default LoadingScreen;

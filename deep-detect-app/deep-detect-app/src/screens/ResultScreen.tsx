@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,384 +6,478 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
-  Dimensions,
+  useWindowDimensions,
+  Platform,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
-import { Colors } from '../constants/colors';
 import { Sizes } from '../constants/sizes';
+import { FontFamily } from '../constants/typography';
+import { useThemeColors } from '../contexts/ThemeContext';
+import type { ThemeColors } from '../theme/palettes';
 import { DetectionResult } from '../types';
+import { useResponsive } from '../hooks/useResponsive';
 
-const { width } = Dimensions.get('window');
+const MAX_CONTENT = 880;
 
 const ResultScreen: React.FC = () => {
+  const Colors = useThemeColors();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const { gutter, isMobile, isDesktop } = useResponsive();
+  const contentW = Math.min(MAX_CONTENT, width - gutter * 2);
+
   const route = useRoute();
   const navigation = useNavigation();
   const { result } = route.params as { result: DetectionResult };
 
   const isReal = result.prediction === 'real';
-  const confidencePercentage = Math.round(result.confidence * 100);
+  const confidencePct = Math.round(result.confidence * 100);
+  const realPct = Math.round(result.classProbabilities.real * 100);
+  const fakePct = Math.round(result.classProbabilities.fake * 100);
 
-  const getStatusColor = () => {
-    return isReal ? Colors.success : Colors.error;
-  };
+  const verdictColor = isReal ? Colors.success : Colors.error;
+  const styles = useMemo(
+    () => createStyles(Colors, contentW, gutter, isMobile),
+    [Colors, contentW, gutter, isMobile]
+  );
 
-  const getStatusIcon = () => {
-    return isReal ? 'checkmark-circle' : 'close-circle';
-  };
+  const formatDate = (date: Date) =>
+    date.toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
 
-  const getStatusText = () => {
-    return isReal ? 'REAL' : 'FAKE';
-  };
+  const filingRef = result.id.slice(0, 12).toUpperCase();
 
-  const formatDate = (date: Date) => {
-    return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
+  const imageFrameH = Math.min(Math.round(width * 0.52), isDesktop ? 420 : 340);
+
+  const scrollContentPad = {
+    paddingTop: Sizes.lg + 6,
+    paddingBottom: Sizes.xxl + Math.max(insets.bottom, 16),
+    paddingHorizontal: gutter,
   };
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <View style={[styles.statusBadge, { backgroundColor: getStatusColor() }]}>
-          <Ionicons name={getStatusIcon()} size={32} color={Colors.white} />
-          <Text style={styles.statusText}>{getStatusText()}</Text>
-        </View>
-        
-        <Text style={styles.filename}>{result.filename}</Text>
-        <Text style={styles.timestamp}>{formatDate(result.timestamp)}</Text>
-      </View>
-
-      {result.fileType === 'image' && (
-        <View style={styles.mediaContainer}>
-          <Image source={{ uri: result.fileUri }} style={styles.mediaPreview} />
-        </View>
-      )}
-
-      <View style={styles.resultsContainer}>
-        <View style={styles.confidenceSection}>
-          <Text style={styles.sectionTitle}>Confidence Score</Text>
-          <View style={styles.confidenceMeter}>
-            <View style={styles.confidenceBar}>
-              <View 
-                style={[
-                  styles.confidenceFill, 
-                  { 
-                    width: `${confidencePercentage}%`,
-                    backgroundColor: getStatusColor(),
-                  }
-                ]} 
-              />
-            </View>
-            <Text style={styles.confidenceText}>{confidencePercentage}%</Text>
-          </View>
-        </View>
-
-        <View style={styles.probabilitiesSection}>
-          <Text style={styles.sectionTitle}>Detailed Analysis</Text>
-          
-          <View style={styles.probabilityItem}>
-            <View style={styles.probabilityHeader}>
-              <Ionicons name="checkmark-circle" size={20} color={Colors.success} />
-              <Text style={styles.probabilityLabel}>Real</Text>
-            </View>
-            <View style={styles.probabilityBar}>
-              <View 
-                style={[
-                  styles.probabilityFill, 
-                  { 
-                    width: `${Math.round(result.classProbabilities.real * 100)}%`,
-                    backgroundColor: Colors.success,
-                  }
-                ]} 
-              />
-            </View>
-            <Text style={styles.probabilityText}>
-              {Math.round(result.classProbabilities.real * 100)}%
+    <View style={styles.outer}>
+      <ScrollView
+        style={[styles.screen, Platform.OS === 'web' && styles.screenWeb]}
+        contentContainerStyle={[styles.scrollInner, scrollContentPad]}
+        showsVerticalScrollIndicator
+        keyboardShouldPersistTaps="handled"
+        bounces
+        nestedScrollEnabled
+      >
+        <View style={styles.shell}>
+          <View style={styles.masthead}>
+            <Text style={styles.kicker}>Verification result</Text>
+            <Text style={styles.filingRef}>Filing · {filingRef}</Text>
+            <Text style={styles.deck}>
+              Model-assisted screening for editorial use. Interpret alongside sourcing, metadata, and outlet policy.
             </Text>
           </View>
 
-          <View style={styles.probabilityItem}>
-            <View style={styles.probabilityHeader}>
-              <Ionicons name="close-circle" size={20} color={Colors.error} />
-              <Text style={styles.probabilityLabel}>Fake</Text>
+          <View style={styles.verdictCard}>
+            <View style={[styles.verdictBadge, { backgroundColor: verdictColor }]}>
+              <Ionicons name={isReal ? 'checkmark-circle' : 'close-circle'} size={28} color={Colors.white} />
+              <Text style={styles.verdictText}>{isReal ? 'AUTHENTIC' : 'SYNTHETIC / MANIPULATED'}</Text>
             </View>
-            <View style={styles.probabilityBar}>
-              <View 
-                style={[
-                  styles.probabilityFill, 
-                  { 
-                    width: `${Math.round(result.classProbabilities.fake * 100)}%`,
-                    backgroundColor: Colors.error,
-                  }
-                ]} 
-              />
-            </View>
-            <Text style={styles.probabilityText}>
-              {Math.round(result.classProbabilities.fake * 100)}%
+            <Text style={styles.filename} numberOfLines={2}>
+              {result.filename}
+            </Text>
+            <Text style={styles.timestamp}>{formatDate(result.timestamp)}</Text>
+            <Text style={styles.verdictNote}>
+              {isReal
+                ? 'Classifier leans authentic for this clip. Confirm with independent checks before publication.'
+                : 'Classifier flags synthetic or heavily manipulated cues. Escalate to senior editors and forensics if needed.'}
             </Text>
           </View>
-        </View>
 
-        <View style={styles.infoSection}>
-          <Text style={styles.sectionTitle}>Analysis Information</Text>
-          
-          <View style={styles.infoItem}>
-            <Ionicons name="document-text" size={20} color={Colors.primary} />
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>File Type</Text>
-              <Text style={styles.infoValue}>
-                {result.fileType === 'image' ? 'Image' : 'Video'}
+          {result.fileType === 'image' && Boolean(result.fileUri) ? (
+            <View style={styles.mediaSection}>
+              <Text style={styles.sectionLabel}>Source preview</Text>
+              <View style={[styles.imageFrame, { height: imageFrameH }]}>
+                <Image
+                  source={{ uri: result.fileUri }}
+                  style={styles.imageInner}
+                  resizeMode="contain"
+                />
+              </View>
+              <Text style={styles.mediaHint}>Contained fit — aspect preserved for review (not cropped for layout).</Text>
+            </View>
+          ) : null}
+
+          {result.fileType === 'video' ? (
+            <View style={styles.videoNote}>
+              <Ionicons name="videocam-outline" size={22} color={Colors.verificationBlue} />
+              <Text style={styles.videoNoteText}>
+                Video scored on sampled frames / temporal cues. Thumbnail may not reflect full timeline—re-watch source in
+                your NLE if borderline.
               </Text>
             </View>
+          ) : null}
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Desk confidence</Text>
+            <Text style={styles.cardSubtitle}>Aggregated score for the winning class (not a legal metric).</Text>
+            <View style={styles.meterTrack}>
+              <View
+                style={[
+                  styles.meterFill,
+                  {
+                    width: `${confidencePct}%`,
+                    backgroundColor: verdictColor,
+                  },
+                ]}
+              />
+            </View>
+            <Text style={styles.meterPct}>{confidencePct}%</Text>
           </View>
 
-          <View style={styles.infoItem}>
-            <Ionicons name="time" size={20} color={Colors.primary} />
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Analysis Time</Text>
-              <Text style={styles.infoValue}>{formatDate(result.timestamp)}</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Class breakdown</Text>
+            <Text style={styles.cardSubtitle}>Independent probabilities for authentic vs manipulated labels.</Text>
+
+            <View style={styles.splitRow}>
+              <View style={styles.splitCol}>
+                <View style={styles.splitHead}>
+                  <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
+                  <Text style={styles.splitLabel}>Authentic</Text>
+                </View>
+                <View style={styles.miniTrack}>
+                  <View style={[styles.miniFill, { width: `${realPct}%`, backgroundColor: Colors.success }]} />
+                </View>
+                <Text style={styles.splitPct}>{realPct}%</Text>
+              </View>
+              <View style={styles.splitCol}>
+                <View style={styles.splitHead}>
+                  <Ionicons name="close-circle" size={18} color={Colors.error} />
+                  <Text style={styles.splitLabel}>Synthetic / manipulated</Text>
+                </View>
+                <View style={styles.miniTrack}>
+                  <View style={[styles.miniFill, { width: `${fakePct}%`, backgroundColor: Colors.error }]} />
+                </View>
+                <Text style={styles.splitPct}>{fakePct}%</Text>
+              </View>
             </View>
           </View>
 
-          <View style={styles.infoItem}>
-            <Ionicons name="shield-checkmark" size={20} color={Colors.primary} />
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Model Used</Text>
-              <Text style={styles.infoValue}>EfficientNet-B0</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Filing metadata</Text>
+            <View style={styles.metaGrid}>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaK}>Asset type</Text>
+                <Text style={styles.metaV}>{result.fileType === 'image' ? 'Still image' : 'Video'}</Text>
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaK}>Model</Text>
+                <Text style={styles.metaV}>EfficientNet-B0</Text>
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaK}>Record ID</Text>
+                <Text style={styles.metaV} selectable>
+                  {result.id}
+                </Text>
+              </View>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaK}>Analyzed</Text>
+                <Text style={styles.metaV}>{formatDate(result.timestamp)}</Text>
+              </View>
             </View>
+          </View>
+
+          <View style={styles.actions}>
+            <TouchableOpacity style={styles.btnGhost} onPress={() => navigation.goBack()} activeOpacity={0.88}>
+              <Ionicons name="arrow-back" size={20} color={Colors.verificationBlue} />
+              <Text style={styles.btnGhostText}>Back</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.btnPrimary}
+              onPress={() => navigation.navigate('History' as never)}
+              activeOpacity={0.88}
+            >
+              <Ionicons name="archive-outline" size={20} color={Colors.white} />
+              <Text style={styles.btnPrimaryText}>Open archive</Text>
+            </TouchableOpacity>
           </View>
         </View>
-      </View>
-
-      <View style={styles.actionsContainer}>
-        <TouchableOpacity 
-          style={styles.actionButton}
-          onPress={() => navigation.goBack()}
-        >
-          <Ionicons name="arrow-back" size={20} color={Colors.primary} />
-          <Text style={styles.actionButtonText}>Back to Upload</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity 
-          style={[styles.actionButton, styles.primaryActionButton]}
-          onPress={() => navigation.navigate('History' as never)}
-        >
-          <Ionicons name="time" size={20} color={Colors.white} />
-          <Text style={[styles.actionButtonText, styles.primaryActionButtonText]}>
-            View History
-          </Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    alignItems: 'center',
-    padding: Sizes.lg,
-    backgroundColor: Colors.white,
-    marginBottom: Sizes.md,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Sizes.lg,
-    paddingVertical: Sizes.md,
-    borderRadius: Sizes.borderRadiusLarge,
-    marginBottom: Sizes.md,
-  },
-  statusText: {
-    color: Colors.white,
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-    marginLeft: Sizes.sm,
-  },
-  filename: {
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-    color: Colors.text,
-    marginBottom: Sizes.xs,
-    textAlign: 'center',
-  },
-  timestamp: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.textSecondary,
-  },
-  mediaContainer: {
-    marginHorizontal: Sizes.lg,
-    marginBottom: Sizes.lg,
-    borderRadius: Sizes.borderRadiusLarge,
-    overflow: 'hidden',
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 2,
+function createStyles(Colors: ThemeColors, contentW: number, gutter: number, isMobile: boolean) {
+  return StyleSheet.create({
+    outer: {
+      flex: 1,
+      minHeight: 0,
+      backgroundColor: Colors.background,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  mediaPreview: {
-    width: '100%',
-    height: 200,
-    backgroundColor: Colors.lightGray,
-  },
-  resultsContainer: {
-    paddingHorizontal: Sizes.lg,
-    marginBottom: Sizes.lg,
-  },
-  sectionTitle: {
-    fontSize: Sizes.fontSize.lg,
-    fontWeight: 'bold',
-    color: Colors.text,
-    marginBottom: Sizes.md,
-  },
-  confidenceSection: {
-    backgroundColor: Colors.white,
-    borderRadius: Sizes.borderRadiusLarge,
-    padding: Sizes.lg,
-    marginBottom: Sizes.lg,
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 2,
+    screen: {
+      flex: 1,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  confidenceMeter: {
-    alignItems: 'center',
-  },
-  confidenceBar: {
-    width: '100%',
-    height: 20,
-    backgroundColor: Colors.lightGray,
-    borderRadius: 10,
-    overflow: 'hidden',
-    marginBottom: Sizes.sm,
-  },
-  confidenceFill: {
-    height: '100%',
-    borderRadius: 10,
-  },
-  confidenceText: {
-    fontSize: Sizes.fontSize.xl,
-    fontWeight: 'bold',
-    color: Colors.text,
-  },
-  probabilitiesSection: {
-    backgroundColor: Colors.white,
-    borderRadius: Sizes.borderRadiusLarge,
-    padding: Sizes.lg,
-    marginBottom: Sizes.lg,
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 2,
+    screenWeb: {
+      overflow: 'scroll' as const,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  probabilityItem: {
-    marginBottom: Sizes.lg,
-  },
-  probabilityHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Sizes.sm,
-  },
-  probabilityLabel: {
-    fontSize: Sizes.fontSize.md,
-    fontWeight: 'bold',
-    color: Colors.text,
-    marginLeft: Sizes.sm,
-  },
-  probabilityBar: {
-    height: 12,
-    backgroundColor: Colors.lightGray,
-    borderRadius: 6,
-    overflow: 'hidden',
-    marginBottom: Sizes.xs,
-  },
-  probabilityFill: {
-    height: '100%',
-    borderRadius: 6,
-  },
-  probabilityText: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.textSecondary,
-    textAlign: 'right',
-  },
-  infoSection: {
-    backgroundColor: Colors.white,
-    borderRadius: Sizes.borderRadiusLarge,
-    padding: Sizes.lg,
-    marginBottom: Sizes.lg,
-    shadowColor: Colors.shadow,
-    shadowOffset: {
-      width: 0,
-      height: 2,
+    scrollInner: {
+      alignItems: 'center',
+      flexGrow: 1,
     },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  infoItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Sizes.lg,
-  },
-  infoContent: {
-    flex: 1,
-    marginLeft: Sizes.md,
-  },
-  infoLabel: {
-    fontSize: Sizes.fontSize.sm,
-    color: Colors.textSecondary,
-    marginBottom: Sizes.xs,
-  },
-  infoValue: {
-    fontSize: Sizes.fontSize.md,
-    fontWeight: 'bold',
-    color: Colors.text,
-  },
-  actionsContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: Sizes.lg,
-    paddingBottom: Sizes.xl,
-    gap: Sizes.md,
-  },
-  actionButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: Sizes.md,
-    borderRadius: Sizes.borderRadius,
-    borderWidth: 1,
-    borderColor: Colors.primary,
-    backgroundColor: Colors.white,
-  },
-  primaryActionButton: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  actionButtonText: {
-    fontSize: Sizes.fontSize.md,
-    fontWeight: 'bold',
-    color: Colors.primary,
-    marginLeft: Sizes.sm,
-  },
-  primaryActionButtonText: {
-    color: Colors.white,
-  },
-});
+    shell: {
+      width: '100%',
+      maxWidth: contentW,
+    },
+    masthead: {
+      marginBottom: Sizes.lg,
+      paddingLeft: Sizes.md,
+      borderLeftWidth: 3,
+      borderLeftColor: Colors.verificationBlue,
+    },
+    kicker: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: 10,
+      color: Colors.verificationBlue,
+      letterSpacing: 2,
+      textTransform: 'uppercase',
+      marginBottom: Sizes.xs,
+    },
+    filingRef: {
+      fontFamily: FontFamily.medium,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      marginBottom: Sizes.sm,
+      letterSpacing: 1,
+    },
+    deck: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.textSecondary,
+      lineHeight: 22,
+      maxWidth: 560,
+    },
+    verdictCard: {
+      backgroundColor: Colors.surface,
+      borderRadius: Sizes.borderRadiusLarge,
+      borderWidth: 1,
+      borderColor: Colors.border,
+      padding: Sizes.lg,
+      marginBottom: Sizes.lg,
+    },
+    verdictBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: Sizes.sm,
+      paddingHorizontal: Sizes.lg,
+      paddingVertical: Sizes.sm,
+      borderRadius: Sizes.borderRadius,
+      marginBottom: Sizes.md,
+    },
+    verdictText: {
+      fontFamily: FontFamily.bold,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.white,
+      letterSpacing: 1.2,
+    },
+    filename: {
+      fontFamily: FontFamily.bold,
+      fontSize: Sizes.fontSize.lg,
+      color: Colors.text,
+      marginBottom: Sizes.xs,
+    },
+    timestamp: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.textMuted,
+      marginBottom: Sizes.md,
+    },
+    verdictNote: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.textSecondary,
+      lineHeight: 22,
+    },
+    mediaSection: {
+      marginBottom: Sizes.lg,
+    },
+    sectionLabel: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.text,
+      marginBottom: Sizes.sm,
+    },
+    imageFrame: {
+      width: '100%',
+      borderRadius: Sizes.borderRadiusLarge,
+      overflow: 'hidden',
+      backgroundColor: Colors.charcoal,
+      borderWidth: 1,
+      borderColor: Colors.border,
+    },
+    imageInner: {
+      width: '100%',
+      height: '100%',
+    },
+    mediaHint: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      marginTop: Sizes.sm,
+      fontStyle: 'italic',
+    },
+    videoNote: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: Sizes.md,
+      backgroundColor: Colors.surface,
+      borderWidth: 1,
+      borderColor: Colors.border,
+      borderRadius: Sizes.borderRadiusLarge,
+      padding: Sizes.lg,
+      marginBottom: Sizes.lg,
+    },
+    videoNoteText: {
+      flex: 1,
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.textSecondary,
+      lineHeight: 22,
+    },
+    card: {
+      backgroundColor: Colors.surface,
+      borderRadius: Sizes.borderRadiusLarge,
+      borderWidth: 1,
+      borderColor: Colors.border,
+      padding: Sizes.lg,
+      marginBottom: Sizes.lg,
+    },
+    cardTitle: {
+      fontFamily: FontFamily.bold,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.text,
+      marginBottom: 4,
+    },
+    cardSubtitle: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      marginBottom: Sizes.md,
+      lineHeight: 18,
+    },
+    meterTrack: {
+      height: 14,
+      borderRadius: 7,
+      backgroundColor: Colors.lightGray,
+      overflow: 'hidden',
+      marginBottom: Sizes.sm,
+    },
+    meterFill: {
+      height: '100%',
+      borderRadius: 7,
+    },
+    meterPct: {
+      fontFamily: FontFamily.bold,
+      fontSize: Sizes.fontSize.xxl,
+      color: Colors.text,
+    },
+    splitRow: {
+      flexDirection: isMobile ? 'column' : 'row',
+      gap: Sizes.lg,
+    },
+    splitCol: {
+      flex: 1,
+    },
+    splitHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Sizes.sm,
+      marginBottom: Sizes.sm,
+    },
+    splitLabel: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.text,
+    },
+    miniTrack: {
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: Colors.lightGray,
+      overflow: 'hidden',
+      marginBottom: 4,
+    },
+    miniFill: {
+      height: '100%',
+      borderRadius: 5,
+    },
+    splitPct: {
+      fontFamily: FontFamily.medium,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.textSecondary,
+      textAlign: 'right',
+    },
+    metaGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: Sizes.md,
+    },
+    metaCell: {
+      width: '47%',
+      minWidth: 140,
+      marginBottom: Sizes.sm,
+    },
+    metaK: {
+      fontFamily: FontFamily.medium,
+      fontSize: Sizes.fontSize.xs,
+      color: Colors.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+      marginBottom: 4,
+    },
+    metaV: {
+      fontFamily: FontFamily.regular,
+      fontSize: Sizes.fontSize.sm,
+      color: Colors.text,
+    },
+    actions: {
+      flexDirection: isMobile ? 'column' : 'row',
+      gap: Sizes.md,
+      marginTop: Sizes.sm,
+    },
+    btnGhost: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: Sizes.sm,
+      paddingVertical: Sizes.md,
+      borderRadius: Sizes.borderRadius,
+      borderWidth: 1,
+      borderColor: Colors.border,
+      backgroundColor: Colors.background,
+    },
+    btnGhostText: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.verificationBlue,
+    },
+    btnPrimary: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: Sizes.sm,
+      paddingVertical: Sizes.md,
+      borderRadius: Sizes.borderRadius,
+      backgroundColor: Colors.primary,
+    },
+    btnPrimaryText: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: Sizes.fontSize.md,
+      color: Colors.white,
+    },
+  });
+}
 
 export default ResultScreen;
